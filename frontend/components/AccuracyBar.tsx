@@ -93,6 +93,50 @@ export default function AccuracyBar({ accuracy }: { accuracy: AccuracySummary })
         </div>
       )}
 
+      {accuracy.banker && (
+        <div className="mt-1 flex w-full flex-wrap items-center border-t border-line pt-3">
+          <span
+            className="pr-4 text-xs font-semibold text-warn"
+            title="Picks that cleared the backtest-tuned bar. Claude-backed vs avoided shows whether Claude's review filters out the losers — avoided bankers should hit less often."
+          >
+            ★ Bankers
+          </span>
+          <div className="flex flex-wrap divide-x divide-line">
+            <Stat
+              label="All"
+              value={accuracy.banker.accuracy}
+              sub={String(accuracy.banker.graded)}
+              tone="text-warn"
+            />
+            {(["winner", "double_chance"] as const).map((m) => {
+              const b = accuracy.banker_by_market?.[m];
+              return b ? (
+                <Stat
+                  key={m}
+                  label={m === "winner" ? "1X2" : "Dbl chance"}
+                  value={b.accuracy}
+                  sub={String(b.graded)}
+                />
+              ) : null;
+            })}
+            {accuracy.banker_ai_backed && (
+              <Stat
+                label="✦ Backed"
+                value={accuracy.banker_ai_backed.accuracy}
+                sub={String(accuracy.banker_ai_backed.graded)}
+              />
+            )}
+            {accuracy.banker_ai_avoided && (
+              <Stat
+                label="✦ Avoided"
+                value={accuracy.banker_ai_avoided.accuracy}
+                sub={String(accuracy.banker_ai_avoided.graded)}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
       {accuracy.ai_overall != null && (
         <div className="mt-1 flex w-full flex-wrap items-center border-t border-line pt-3">
           <span className="pr-4 text-xs font-semibold text-ink2">✦ Claude</span>

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import AccuracyBar from "@/components/AccuracyBar";
 import DateNav, { todayISO } from "@/components/DateNav";
+import ModeTabs, { type ViewMode } from "@/components/ModeTabs";
 import PredictionCard from "@/components/PredictionCard";
 import SkeletonCard from "@/components/SkeletonCard";
 import SportTabs from "@/components/SportTabs";
@@ -12,7 +13,36 @@ import {
   useRefreshPredictions,
   useRefreshResults,
 } from "@/hooks/usePredictions";
-import type { Sport } from "@/lib/types";
+import type { Prediction, Sport } from "@/lib/types";
+
+function BankerIntro({ bankers }: { bankers: Prediction[] }) {
+  const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
+  const of = (m: "winner" | "double_chance") =>
+    bankers.find((p) => p.banker?.market === m)?.banker ?? null;
+  const w = of("winner");
+  const dc = of("double_chance");
+  const rates = [w?.expected_hit_rate, dc?.expected_hit_rate].filter(
+    (v): v is number => v != null
+  );
+  return (
+    <p className="mb-4 rounded-xl border border-warn/30 bg-surface px-4 py-3 text-xs leading-relaxed text-ink2">
+      <span className="mr-1 font-semibold text-warn">★ Bankers</span>
+      are the picks the model is surest about
+      {w || dc ? (
+        <>
+          {" "}— a result at {w ? pct(w.threshold) : "the 1X2 bar"} or more, otherwise a
+          double chance at {dc ? pct(dc.threshold) : "its bar"} or more
+          {rates.length > 0 && (
+            <>, which hit {rates.map(pct).join(" and ")} on unseen backtest games</>
+          )}
+        </>
+      ) : null}
+      . Claude reviews each one for risks the numbers can&apos;t see, and the
+      day summary tracks whether the ones it backs do better than the ones it
+      would avoid. Expect a few misses a day: 85% still loses one in seven.
+    </p>
+  );
+}
 
 function LastRefreshed({ iso }: { iso?: string }) {
   const [label, setLabel] = useState("");
@@ -27,12 +57,17 @@ function LastRefreshed({ iso }: { iso?: string }) {
 export default function Home() {
   const [date, setDate] = useState(todayISO);
   const [sport, setSport] = useState<Sport>("football");
+  const [mode, setMode] = useState<ViewMode>("all");
 
   const { data, isLoading, isError, error, refetch } = usePredictions(date, sport);
   const refresh = useRefreshPredictions();
   const results = useRefreshResults();
 
   const predictions = data?.predictions ?? [];
+  const bankers = predictions.filter((p) => p.banker);
+  // Bankers are football-only; other sports always show every pick.
+  const bankerMode = sport === "football" && mode === "bankers";
+  const shown = bankerMode ? bankers : predictions;
   const meta = data?.meta ?? [];
   const latestRefresh = meta
     .map((m) => m.refreshed_at)
@@ -69,6 +104,9 @@ export default function Home() {
         <div className="flex flex-wrap items-center gap-3">
           <DateNav date={date} onChange={setDate} />
           <SportTabs sport={sport} onChange={setSport} />
+          {sport === "football" && (
+            <ModeTabs mode={mode} onChange={setMode} bankerCount={bankers.length} />
+          )}
         </div>
         <div className="flex items-center gap-2">
           {predictions.length > 0 && (
@@ -159,12 +197,25 @@ export default function Home() {
             {refresh.isPending ? "Generating…" : "Generate predictions"}
           </button>
         </div>
-      ) : (
-        <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {predictions.map((p) => (
-            <PredictionCard key={`${p.sport}-${p.fixture_id}`} prediction={p} />
-          ))}
+      ) : bankerMode && bankers.length === 0 ? (
+        <div className="rounded-2xl border border-line bg-surface p-10 text-center">
+          <p className="text-lg font-semibold">No bankers on {date}</p>
+          <p className="mx-auto mt-1 max-w-md text-sm text-ink2">
+            No pick cleared the banker bar. Bankers need bookmaker odds and a
+            fitted model, and they are rare by design: about one game in five
+            qualifies. Predictions made before banker mode existed have none;
+            refresh the date to generate them.
+          </p>
         </div>
+      ) : (
+        <>
+          {bankerMode && <BankerIntro bankers={bankers} />}
+          <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {shown.map((p) => (
+              <PredictionCard key={`${p.sport}-${p.fixture_id}`} prediction={p} />
+            ))}
+          </div>
+        </>
       )}
 
       <footer className="mt-10 border-t border-line pt-4 text-center text-xs text-muted">

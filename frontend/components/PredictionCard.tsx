@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import type { Market, MarketGrade, Prediction } from "@/lib/types";
+import type { Banker, Market, MarketGrade, Prediction } from "@/lib/types";
 
 import ConfidenceBadge from "./ConfidenceBadge";
 import OutcomeBar from "./OutcomeBar";
@@ -69,6 +69,9 @@ function marketChip(market: Market): string | null {
   if (market.name === "btts") {
     return `BTTS: ${market.pick === "yes" ? "Yes" : "No"} ${pct(market.pick_probability)}`;
   }
+  if (market.name === "double_chance") {
+    return `Dbl chance: ${market.pick} ${pct(market.pick_probability)}`;
+  }
   if (market.name.startsWith("total_")) {
     return `Proj. total ${market.name.replace("total_", "")}`;
   }
@@ -76,6 +79,79 @@ function marketChip(market: Market): string | null {
     return `Sets ${market.pick} ${pct(market.pick_probability)}`;
   }
   return null;
+}
+
+function bankerPickLabel(b: Banker, home: string, away: string): string {
+  if (b.market === "winner") {
+    return b.pick === "1" ? `${home} to win` : b.pick === "2" ? `${away} to win` : "Draw";
+  }
+  if (b.pick === "1X") return `${home} or draw`;
+  if (b.pick === "X2") return `${away} or draw`;
+  return `${home} or ${away} (no draw)`;
+}
+
+function BankerPanel({
+  banker,
+  home,
+  away,
+}: {
+  banker: Banker;
+  home: string;
+  away: string;
+}) {
+  const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
+  const graded = banker.correct != null;
+  const border = graded
+    ? banker.correct
+      ? "border-good/50"
+      : "border-serious/50"
+    : "border-warn/50";
+  return (
+    <div className={`rounded-xl border ${border} bg-raised/60 p-3`}>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-warn">
+          <span aria-hidden className="mr-1">★</span>
+          Banker · {banker.market === "winner" ? "Match result" : `Double chance ${banker.pick}`}
+        </span>
+        {graded ? (
+          <span
+            className={`text-xs font-medium ${banker.correct ? "text-good" : "text-serious"}`}
+          >
+            <span aria-hidden className="mr-1">{banker.correct ? "✓" : "✗"}</span>
+            {banker.correct ? "Banker hit" : "Banker missed"}
+          </span>
+        ) : (
+          <span className="text-xs font-semibold tabular-nums text-ink">
+            {pct(banker.probability)}
+          </span>
+        )}
+      </div>
+      <div className="text-sm font-semibold">{bankerPickLabel(banker, home, away)}</div>
+      <div className="mt-0.5 text-[11px] text-muted">
+        Clears the {pct(banker.threshold)} bar
+        {banker.expected_hit_rate != null && (
+          <> · bankers at this bar hit {pct(banker.expected_hit_rate)} on unseen backtest games</>
+        )}
+      </div>
+      {banker.ai_verdict && (
+        <div className="mt-2 border-t border-line pt-2">
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+              banker.ai_verdict === "back"
+                ? "border-good/40 text-good"
+                : "border-serious/40 text-serious"
+            }`}
+          >
+            <span aria-hidden>✦</span>
+            {banker.ai_verdict === "back" ? "Claude backs it" : "Claude would avoid it"}
+          </span>
+          {banker.ai_analysis && (
+            <p className="mt-1.5 text-xs leading-relaxed text-ink2">{banker.ai_analysis}</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 const IMPACT_DOT: Record<string, string> = {
@@ -155,6 +231,10 @@ export default function PredictionCard({ prediction }: { prediction: Prediction 
           </div>
         ) : null}
       </div>
+
+      {prediction.banker && (
+        <BankerPanel banker={prediction.banker} home={fixture.home.name} away={fixture.away.name} />
+      )}
 
       <OutcomeBar
         homeLabel={fixture.home.name}

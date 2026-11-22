@@ -1,0 +1,165 @@
+{
+  "params": {
+    "xi": 0.0028,
+    "prior_matches": 3.0,
+    "xg_weight": 0.7,
+    "elo_weight": 0.65,
+    "form_swing": 0.06,
+    "h2h_swing": 0.04,
+    "odds_weight": 0.85,
+    "ou_odds_weight": 1.0,
+    "blend": "logit",
+    "devig": "power",
+    "conf_high": 0.53,
+    "conf_medium": 0.5,
+    "banker_1x2": 0.73,
+    "banker_dc": 0.81,
+    "banker_1x2_hit_rate": 0.8525,
+    "banker_dc_hit_rate": 0.8485
+  },
+  "backtest": {
+    "generated_at": "2026-11-22T08:31:10+00:00",
+    "tuning_window": "2024-08-01 to 2026-06-30",
+    "holdout_window": "2026-07-01 to 2026-11-21",
+    "divisions": [
+      "B1",
+      "D1",
+      "D2",
+      "E0",
+      "E1",
+      "E2",
+      "E3",
+      "F1",
+      "F2",
+      "I1",
+      "I2",
+      "N1",
+      "P1",
+      "SC0",
+      "SC1",
+      "SP1",
+      "SP2",
+      "T1"
+    ],
+    "odds_weight_optimum": 1.0,
+    "odds_weight_pinned": true,
+    "results": {
+      "tuning.old_stale": {
+        "n": 13026,
+        "acc_1x2": 0.4463,
+        "logloss_1x2": 1.0697,
+        "brier_1x2": 0.6439,
+        "acc_ou25": 0.5411,
+        "acc_btts": 0.5246,
+        "acc_exact": 0.0997
+      },
+      "tuning.old_fresh": {
+        "n": 13026,
+        "acc_1x2": 0.4695,
+        "logloss_1x2": 1.0563,
+        "brier_1x2": 0.6333,
+        "acc_ou25": 0.5342,
+        "acc_btts": 0.5232,
+        "acc_exact": 0.1015
+      },
+      "tuning.market": {
+        "n": 13026,
+        "acc_1x2": 0.5084,
+        "logloss_1x2": 0.9987
+      },
+      "tuning.new": {
+        "n": 13026,
+        "acc_1x2": 0.5067,
+        "logloss_1x2": 0.9999,
+        "brier_1x2": 0.5979,
+        "acc_ou25": 0.5676,
+        "acc_btts": 0.5437,
+        "acc_exact": 0.1215
+      },
+      "holdout.old_stale": {
+        "n": 2037,
+        "acc_1x2": 0.4683,
+        "logloss_1x2": 1.046,
+        "brier_1x2": 0.6283,
+        "acc_ou25": 0.5439,
+        "acc_btts": 0.5184,
+        "acc_exact": 0.0874
+      },
+      "holdout.old_fresh": {
+        "n": 2037,
+        "acc_1x2": 0.4615,
+        "logloss_1x2": 1.0944,
+        "brier_1x2": 0.6557,
+        "acc_ou25": 0.5322,
+        "acc_btts": 0.513,
+        "acc_exact": 0.0854
+      },
+      "holdout.market": {
+        "n": 2037,
+        "acc_1x2": 0.5101,
+        "logloss_1x2": 0.9941
+      },
+      "holdout.new": {
+        "n": 2037,
+        "acc_1x2": 0.516,
+        "logloss_1x2": 0.9944,
+        "brier_1x2": 0.5934,
+        "acc_ou25": 0.5808,
+        "acc_btts": 0.5611,
+        "acc_exact": 0.1051
+      },
+      "holdout.bands": {
+        "high": {
+          "n": 671,
+          "acc": 0.6662
+        },
+        "low": {
+          "n": 1199,
+          "acc": 0.4329
+        },
+        "medium": {
+          "n": 167,
+          "acc": 0.509
+        }
+      },
+      "bankers": {
+        "tuning": {
+          "fixtures": 13026,
+          "winner": {
+            "n": 739,
+            "acc": 0.8146,
+            "share": 0.0567
+          },
+          "double_chance": {
+            "n": 2433,
+            "acc": 0.8619,
+            "share": 0.1868
+          },
+          "all": {
+            "n": 3172,
+            "acc": 0.8509,
+            "share": 0.2435
+          }
+        },
+        "holdout": {
+          "fixtures": 2037,
+          "winner": {
+            "n": 122,
+            "acc": 0.8525,
+            "share": 0.0599
+          },
+          "double_chance": {
+            "n": 330,
+            "acc": 0.8485,
+            "share": 0.162
+          },
+          "all": {
+            "n": 452,
+            "acc": 0.8496,
+            "share": 0.2219
+          }
+        }
+      }
+    }
+  }
+}

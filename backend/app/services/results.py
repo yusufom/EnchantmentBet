@@ -101,6 +101,18 @@ def grade_prediction(pred: Prediction, res: dict) -> Prediction:
                 market=market.name, pick=market.pick, actual=actual,
                 correct=market.pick == actual,
             ))
+        elif market.name == "double_chance":
+            actual = SYMBOL[outcome]
+            grades.append(MarketGrade(
+                market=market.name, pick=market.pick, actual=actual,
+                correct=actual in market.pick,
+            ))
+    if pred.banker:
+        actual = SYMBOL[outcome]
+        pred.banker.correct = (
+            actual == pred.banker.pick if pred.banker.market == "winner"
+            else actual in pred.banker.pick
+        )
     # Exact scorelines are only a meaningful market in football; a basketball
     # score is never predicted exactly and would just drag the stat to 0%.
     if pred.predicted_score and pred.sport == "football":
@@ -114,6 +126,10 @@ def grade_prediction(pred: Prediction, res: dict) -> Prediction:
         (g.correct for g in grades if g.market == "match_winner"), None
     )
     return pred
+
+
+def _bucket(vals: list[bool]) -> ConfidenceBucket:
+    return ConfidenceBucket(graded=len(vals), accuracy=round(sum(vals) / len(vals), 3))
 
 
 def accuracy_summary(date: str, predictions: list[Prediction]) -> AccuracySummary | None:
@@ -140,6 +156,17 @@ def accuracy_summary(date: str, predictions: list[Prediction]) -> AccuracySummar
         for label in ("high", "medium", "low")
         if (vals := by_confidence.get(label))
     }
+
+    bankers = [p.banker for p in graded if p.banker and p.banker.correct is not None]
+    if bankers:
+        summary.banker = _bucket([b.correct for b in bankers])
+        for market in ("winner", "double_chance"):
+            if vals := [b.correct for b in bankers if b.market == market]:
+                summary.banker_by_market[market] = _bucket(vals)
+        if vals := [b.correct for b in bankers if b.ai_verdict == "back"]:
+            summary.banker_ai_backed = _bucket(vals)
+        if vals := [b.correct for b in bankers if b.ai_verdict == "avoid"]:
+            summary.banker_ai_avoided = _bucket(vals)
 
     by_market: dict[str, list[bool]] = {}
     for p in graded:
@@ -200,6 +227,7 @@ async def refresh_results(date: str, sport: Sport | None = None) -> PredictionsR
                     "grades": [g.model_dump() for g in pred.grades],
                     "ai_grades": [g.model_dump() for g in pred.ai_grades],
                     "pick_correct": pred.pick_correct,
+                    "banker": pred.banker.model_dump() if pred.banker else None,
                 }},
             )
             graded += 1

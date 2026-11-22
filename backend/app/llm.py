@@ -18,6 +18,7 @@ import anthropic
 from pydantic import BaseModel, Field
 
 from .config import get_settings
+from .engine.ensemble import double_chance_market
 from .schemas import AIPrediction, FixtureContext, Prediction
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,20 @@ class ClaudeReview(BaseModel):
         description="Your overall confidence in your own picks, 0-1.",
     )
 
+    # --- Banker review: only when the prompt marks a BANKER candidate. ---
+    banker_verdict: Literal["back", "avoid"] | None = Field(
+        default=None,
+        description="Only for a BANKER candidate (see the prompt), else null. "
+        "'back' if nothing you see makes the pick riskier than its "
+        "probability says; 'avoid' only for a specific, material reason the "
+        "numbers cannot see.",
+    )
+    banker_analysis: str | None = Field(
+        default=None,
+        description="Only for a BANKER candidate, else null. 1-2 sentences: "
+        "why the banker holds, or the specific risk that would make it lose.",
+    )
+
 
 def llm_available() -> bool:
     s = get_settings()
@@ -114,8 +129,18 @@ SYSTEM = (
     "goals, both-teams-to-score, and first-half leader; for basketball also "
     "first-half leader and total points vs the model's projected line. Your "
     "picks may disagree with the model — that disagreement is valuable. "
-    "Judge only from what is provided plus general sports knowledge."
+    "Judge only from what is provided plus general sports knowledge.\n"
+    "3) BANKER REVIEW, only when the prompt marks the fixture as a banker "
+    "candidate: the model's pick cleared a bar that historically wins about "
+    "80% of the time, so the base rate is strongly in its favour. Your job is "
+    "to catch the cases the numbers cannot see: rotation or a weakened "
+    "line-up, cup or European fixtures either side, key absences, "
+    "motivation (nothing to play for, a must-win for the underdog), a "
+    "managerial change, extreme weather. Back it unless you can name such a "
+    "reason; a vague feeling is not one."
 )
+
+BANKER_LABEL = {"winner": "match result", "double_chance": "double chance"}
 
 
 def _stats_line(side: str, stats) -> str:
@@ -186,6 +211,21 @@ def _fixture_prompt(ctx: FixtureContext, pred: Prediction) -> str:
             "Fill winner, double_chance, over_under_1_5, over_under_2_5, "
             "btts and first_half_winner; leave total_points null."
         )
+    if pred.banker:
+        b = pred.banker
+        sides = {"1": f.home.name, "X": "the draw", "2": f.away.name}
+        covers = " or ".join(sides[s] for s in b.pick)
+        hit = (
+            f" Bankers at this bar hit {b.expected_hit_rate * 100:.0f}% in the backtest."
+            if b.expected_hit_rate else ""
+        )
+        lines.append(
+            f"BANKER CANDIDATE: the model's {BANKER_LABEL[b.market]} pick is "
+            f"{b.pick} ({covers}) at {b.probability * 100:.0f}%.{hit} "
+            "Fill banker_verdict and banker_analysis."
+        )
+    else:
+        lines.append("Not a banker candidate: leave banker_verdict and banker_analysis null.")
     return "\n".join(lines)
 
 
@@ -202,7 +242,13 @@ async def _review_one(
                 messages=[{"role": "user", "content": _fixture_prompt(ctx, pred)}],
                 output_format=ClaudeReview,
             )
+        if response.stop_reason == "refusal" or response.parsed_output is None:
+            raise RuntimeError(f"no structured review (stop_reason={response.stop_reason})")
         review: ClaudeReview = response.parsed_output
+
+        if pred.banker and review.banker_verdict:
+            pred.banker.ai_verdict = review.banker_verdict
+            pred.banker.ai_analysis = (review.banker_analysis or "").strip() or None
 
         pred.news = [
             n for i, n in enumerate(pred.news) if i in set(review.relevant_news_indices)
@@ -239,6 +285,12 @@ async def _review_one(
                 main.outcomes["away"] = round(away, 4)
                 main.pick = max(main.outcomes, key=main.outcomes.get)
                 main.pick_probability = round(main.outcomes[main.pick], 4)
+                # Keep double chance consistent with the shifted 1X2. The
+                # banker keeps the model's own probability: that is the
+                # number its hit rate was measured on.
+                for i, m in enumerate(pred.markets):
+                    if m.name == "double_chance" and "draw" in main.outcomes:
+                        pred.markets[i] = double_chance_market(main.outcomes)
         pred.algorithm += " + claude review"
     except Exception as exc:
         global last_review_error

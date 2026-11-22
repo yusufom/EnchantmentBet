@@ -18,15 +18,23 @@ def _poisson_pmf(k: int, lam: float) -> float:
     return math.exp(-lam) * lam**k / math.factorial(k)
 
 
-def _tau(i: int, j: int, lam_h: float, lam_a: float) -> float:
+def _pmf_vector(lam: float, n: int = MAX_GOALS) -> list[float]:
+    """P(0..n) for a Poisson(lam), built recursively (no factorials)."""
+    out = [math.exp(-lam)]
+    for k in range(1, n + 1):
+        out.append(out[-1] * lam / k)
+    return out
+
+
+def _tau(i: int, j: int, lam_h: float, lam_a: float, rho: float = RHO) -> float:
     if i == 0 and j == 0:
-        return 1.0 - lam_h * lam_a * RHO
+        return 1.0 - lam_h * lam_a * rho
     if i == 0 and j == 1:
-        return 1.0 + lam_h * RHO
+        return 1.0 + lam_h * rho
     if i == 1 and j == 0:
-        return 1.0 + lam_a * RHO
+        return 1.0 + lam_a * rho
     if i == 1 and j == 1:
-        return 1.0 - RHO
+        return 1.0 - rho
     return 1.0
 
 
@@ -53,18 +61,41 @@ def expected_goals(
     return max(0.15, min(lam_home, 5.0)), max(0.15, min(lam_away, 5.0))
 
 
-def score_matrix(lam_home: float, lam_away: float) -> list[list[float]]:
-    matrix = [
-        [
-            _poisson_pmf(i, lam_home)
-            * _poisson_pmf(j, lam_away)
-            * _tau(i, j, lam_home, lam_away)
-            for j in range(MAX_GOALS + 1)
-        ]
-        for i in range(MAX_GOALS + 1)
-    ]
+def score_matrix(lam_home: float, lam_away: float, rho: float = RHO) -> list[list[float]]:
+    """Dixon-Coles scoreline probabilities, home goals by row.
+
+    rho is fitted per league pyramid when match history is available
+    (engine.ratings); RHO is the fallback for contexts without one.
+    """
+    ph = _pmf_vector(lam_home)
+    pa = _pmf_vector(lam_away)
+    matrix = [[ph[i] * pa[j] for j in range(MAX_GOALS + 1)] for i in range(MAX_GOALS + 1)]
+    for i in (0, 1):
+        for j in (0, 1):
+            matrix[i][j] *= max(_tau(i, j, lam_home, lam_away, rho), 0.0)
     total = sum(sum(row) for row in matrix)
     return [[p / total for p in row] for row in matrix]
+
+
+def market_probs(lam_home: float, lam_away: float, rho: float = RHO) -> tuple[float, float, float, float, float]:
+    """(home, draw, away, over 2.5, btts) without building the dict that
+    derive_markets returns — the backtest calls this hundreds of thousands
+    of times."""
+    m = score_matrix(lam_home, lam_away, rho)
+    home = draw = away = under = btts = 0.0
+    for i, row in enumerate(m):
+        for j, p in enumerate(row):
+            if i > j:
+                home += p
+            elif i == j:
+                draw += p
+            else:
+                away += p
+            if i + j <= 2:
+                under += p
+            if i and j:
+                btts += p
+    return home, draw, away, 1.0 - under, btts
 
 
 def derive_markets(matrix: list[list[float]]) -> dict:

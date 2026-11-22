@@ -17,3 +17,6 @@ frontend/.env.local
 # Misc
 .DS_Store
 backend.log
+
+# Downloaded data caches
+backend/.cache/

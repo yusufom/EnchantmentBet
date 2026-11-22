@@ -96,6 +96,11 @@ class FixtureContext(BaseModel):
     source: Literal["live", "mock"] = "mock"
     odds: "MarketOdds | None" = None
     match_facts: list["MatchFact"] = Field(default_factory=list)
+    # Football: expected goals (home, away) from the Dixon-Coles model fitted
+    # on current match history (engine.ratings), and its fitted rho. When
+    # set, they replace the season-aggregate scoring rates.
+    fitted_lambdas: tuple[float, float] | None = None
+    fitted_rho: float | None = None
 
 
 class Market(BaseModel):
@@ -123,6 +128,28 @@ class AIPrediction(BaseModel):
     confidence: float  # 0..1
     analysis: str
     model: str
+
+
+class Banker(BaseModel):
+    """A pick strong enough to be worth singling out.
+
+    The engine flags it when the pick's probability clears a threshold the
+    backtest tuned to hit >= 80% (1X2 first, double chance otherwise), and
+    only where that was measured: a fitted model plus bookmaker odds.
+    Claude then backs or avoids it; both are graded, so the day summary
+    shows whether Claude's filter adds anything.
+
+    pick uses 1/X/2 symbols: "1" for winner, "1X" for double chance.
+    """
+
+    market: Literal["winner", "double_chance"]
+    pick: str
+    probability: float  # the model's probability for the pick
+    threshold: float  # the bar it cleared
+    expected_hit_rate: float | None = None  # backtest holdout hit rate at this bar
+    ai_verdict: Literal["back", "avoid"] | None = None
+    ai_analysis: str | None = None
+    correct: bool | None = None  # set when graded
 
 
 class MatchFact(BaseModel):
@@ -178,6 +205,7 @@ class Prediction(BaseModel):
     ai: AIPrediction | None = None  # Claude's own market picks
     match_facts: list[MatchFact] = Field(default_factory=list)
     odds: MarketOdds | None = None  # de-vigged market view, when available
+    banker: Banker | None = None
     algorithm: str
     data_source: Literal["live", "mock"]
     data_quality: float = 1.0  # 0..1, how much real data backs this prediction
@@ -209,6 +237,12 @@ class AccuracySummary(BaseModel):
     # Model pick accuracy split by the confidence it was made with, so you can
     # see whether "high confidence" actually means more often right.
     confidence_accuracy: dict[str, ConfidenceBucket] = Field(default_factory=dict)
+    # Banker mode: all graded bankers, split by market, and split by
+    # Claude's verdict (avoided bankers should hit less if Claude helps).
+    banker: ConfidenceBucket | None = None
+    banker_by_market: dict[str, ConfidenceBucket] = Field(default_factory=dict)
+    banker_ai_backed: ConfidenceBucket | None = None
+    banker_ai_avoided: ConfidenceBucket | None = None
 
 
 class RefreshMeta(BaseModel):

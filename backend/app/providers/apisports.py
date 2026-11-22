@@ -14,8 +14,9 @@ import httpx
 
 from ..config import Settings, get_settings
 from ..engine.elo import goals_from_rating, rating_from_performance
+from ..engine.params import get_param
 from ..schemas import Competitor, Fixture, FixtureContext, Injury, TeamStats
-from . import sportmonks, stats_cache, understat
+from . import footballdata, sportmonks, stats_cache, understat
 from .base import SportProvider
 from .news import maybe_fetch_news
 
@@ -233,10 +234,19 @@ class APISportsFootball(_APISportsBase):
                 )
             raw = major[: get_settings().max_fixtures]
 
+            # Current-season strength from football-data.co.uk wherever it
+            # covers the league. api-sports' free plan only reaches 2024, so
+            # its standings are a fallback for the rest of the slate.
+            self.fd_views = await self._football_data_views(raw, date)
+
             # Team stats come from standings — one call per league covers every
             # team in it, instead of two calls per fixture. Anything already
             # cached in Mongo costs nothing at all.
-            await self._prepare_stats(client, raw, season)
+            await self._prepare_stats(
+                client,
+                [f for f in raw if str(f["fixture"]["id"]) not in self.fd_views],
+                season,
+            )
 
             # Build at most two fixtures at a time so a tight rate-limit
             # budget completes whole fixtures (both teams) in priority order
@@ -249,10 +259,40 @@ class APISportsFootball(_APISportsBase):
 
             contexts = await asyncio.gather(*(build(f) for f in raw))
         logger.info(
-            "football slate: %d fixtures, %d api calls, %d teams with stats",
-            len(raw), self.calls, len(self.stats),
+            "football slate: %d fixtures (%d from football-data), %d api calls, "
+            "%d teams with api-sports stats",
+            len(raw), len(self.fd_views), self.calls, len(self.stats),
         )
         return [c for c in contexts if c is not None]
+
+    async def _football_data_views(
+        self, fixtures: list[dict], date: str
+    ) -> dict[str, footballdata.FDView]:
+        try:
+            await footballdata.prepare(date, {f["league"]["id"] for f in fixtures})
+        except Exception:
+            logger.exception("football-data preparation failed; using api-sports stats")
+            return {}
+        views = {}
+        for f in fixtures:
+            home, away = f["teams"]["home"], f["teams"]["away"]
+            try:
+                view = footballdata.lookup(
+                    f["league"]["id"], date, home["name"], away["name"],
+                    str(home["id"]), str(away["id"]),
+                )
+            except Exception:
+                logger.exception("football-data lookup failed for %s", f["fixture"]["id"])
+                view = None
+            if view:
+                views[str(f["fixture"]["id"])] = view
+        covered = sum(1 for f in fixtures if footballdata.covers(f["league"]["id"]))
+        if covered > len(views):
+            logger.warning(
+                "football-data matched %d of %d fixtures in covered leagues",
+                len(views), covered,
+            )
+        return views
 
     async def _prepare_stats(
         self, client: httpx.AsyncClient, fixtures: list[dict], season: int
@@ -380,7 +420,7 @@ class APISportsFootball(_APISportsBase):
             # halves of the ensemble judge a team on chances, not just results.
             margin_for, margin_against = scored, conceded
             if xg:
-                w = max(0.0, min(1.0, get_settings().xg_weight))
+                w = max(0.0, min(1.0, float(get_param("xg_weight"))))
                 margin_for = w * xg["xg_for_pg"] + (1.0 - w) * scored
                 margin_against = w * xg["xg_against_pg"] + (1.0 - w) * conceded
 
@@ -429,14 +469,22 @@ class APISportsFootball(_APISportsBase):
                 round=league.get("round"),
             )
             season = league.get("season") or season
-            home_stats, q1 = await self._stats_for(client, home["id"], league["id"], season)
-            away_stats, q2 = await self._stats_for(client, away["id"], league["id"], season)
-            quality = min(q1, q2)
+            view = getattr(self, "fd_views", {}).get(str(fx["id"]))
+            if view:
+                home_stats, away_stats, quality = view.home_stats, view.away_stats, view.quality
+            else:
+                home_stats, q1 = await self._stats_for(client, home["id"], league["id"], season)
+                away_stats, q2 = await self._stats_for(client, away["id"], league["id"], season)
+                quality = min(q1, q2)
             if self._quota_low():
                 injuries, h2h = [], (0, 0, 0)
             else:
                 injuries = await self._injuries(client, fx["id"])
-                h2h = await self._h2h(client, home["id"], away["id"])
+                h2h = (0, 0, 0) if view else await self._h2h(client, home["id"], away["id"])
+            if view:
+                # football-data's history already holds the recent meetings,
+                # and it is the record the H2H weight was tuned on.
+                h2h = view.h2h
             news = await maybe_fetch_news(
                 self.newsapi_key,
                 [(str(home["id"]), home["name"]), (str(away["id"]), away["name"])],
@@ -445,6 +493,8 @@ class APISportsFootball(_APISportsBase):
             odds, facts = await sportmonks.enrich(
                 league["id"], date, home["name"], away["name"]
             )
+            if odds is None and view:
+                odds = view.odds  # football-data's average pre-match prices
             return FixtureContext(
                 fixture=fixture,
                 home_stats=home_stats,
@@ -458,6 +508,8 @@ class APISportsFootball(_APISportsBase):
                 source="live",
                 odds=odds,
                 match_facts=facts,
+                fitted_lambdas=view.lambdas if view else None,
+                fitted_rho=view.rho if view else None,
             )
         except Exception:
             logger.exception("failed to build football context for fixture %s", f)

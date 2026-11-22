@@ -23,18 +23,20 @@ class Settings(BaseSettings):
     # Superliga and Scottish Premiership.
     sportmonks_api_key: str = ""
 
-    # How far to trust bookmaker odds over the model's own probabilities.
-    # Backtested on 157 Danish/Scottish fixtures: blending improves calibration
-    # monotonically (log-loss 1.0264 -> 1.0008 at full weight) but not pick
-    # accuracy. 0.5 takes most of the calibration gain while keeping the
-    # model's independent signal — at 1.0 it would just mirror the bookmaker.
-    odds_weight: float = 0.5
+    # How far to trust de-vigged bookmaker odds over the model's own 1X2
+    # probabilities. Unset = engine/params.json, written by
+    # backend/scripts/backtest.py (currently pinned at 0.85 to keep the
+    # model's own voice; the pure log-loss optimum is 1.0). Set it to steer
+    # production without rerunning the backtest.
+    odds_weight: float | None = None
+    # Same for the over/under 2.5 market. Unset = engine/params.json.
+    ou_odds_weight: float | None = None
 
     # Weight given to expected goals over actual goals when both are known.
     # xG predicts future scoring better than past goals, which carry finishing
     # luck; some actual-goal signal is kept because xG models have their own
-    # error. 0 disables the xG layer entirely.
-    xg_weight: float = 0.7
+    # error. 0 disables the xG layer. Unset = engine/params.json.
+    xg_weight: float | None = None
 
     # How long a cached team-stats row stays fresh. Safe to keep high on
     # limited plans, whose accessible season is already completed and static.

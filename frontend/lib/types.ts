@@ -63,6 +63,19 @@ export interface MarketOdds {
   bookmakers: number;
 }
 
+/** A pick that cleared the backtest-tuned ~80%+ bar. `pick` uses 1/X/2
+ * symbols: "1" for a winner banker, "1X" for a double-chance one. */
+export interface Banker {
+  market: "winner" | "double_chance";
+  pick: string;
+  probability: number;
+  threshold: number;
+  expected_hit_rate?: number | null;
+  ai_verdict?: "back" | "avoid" | null;
+  ai_analysis?: string | null;
+  correct?: boolean | null;
+}
+
 export interface AIPrediction {
   picks: Record<string, string>;
   confidence: number;
@@ -102,6 +115,10 @@ export interface AccuracySummary {
   ai_overall?: number | null;
   ai_accuracy: Record<string, number>;
   confidence_accuracy?: Record<string, ConfidenceBucket>;
+  banker?: ConfidenceBucket | null;
+  banker_by_market?: Record<string, ConfidenceBucket>;
+  banker_ai_backed?: ConfidenceBucket | null;
+  banker_ai_avoided?: ConfidenceBucket | null;
 }
 
 export interface Prediction {
@@ -122,6 +139,7 @@ export interface Prediction {
   ai?: AIPrediction | null;
   match_facts?: MatchFact[];
   odds?: MarketOdds | null;
+  banker?: Banker | null;
   algorithm: string;
   data_source: "live" | "mock";
   data_quality?: number;
