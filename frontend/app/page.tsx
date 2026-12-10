@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import AccuracyBar from "@/components/AccuracyBar";
+import ConfidenceFilter, { type Band } from "@/components/ConfidenceFilter";
 import DateNav, { todayISO } from "@/components/DateNav";
 import ModeTabs, { type ViewMode } from "@/components/ModeTabs";
 import PredictionCard from "@/components/PredictionCard";
@@ -58,6 +59,7 @@ export default function Home() {
   const [date, setDate] = useState(todayISO);
   const [sport, setSport] = useState<Sport>("football");
   const [mode, setMode] = useState<ViewMode>("all");
+  const [bands, setBands] = useState<Band[]>([]);
 
   const { data, isLoading, isError, error, refetch } = usePredictions(date, sport);
   const refresh = useRefreshPredictions();
@@ -67,7 +69,12 @@ export default function Home() {
   const bankers = predictions.filter((p) => p.banker);
   // Bankers are football-only; other sports always show every pick.
   const bankerMode = sport === "football" && mode === "bankers";
-  const shown = bankerMode ? bankers : predictions;
+  const inMode = bankerMode ? bankers : predictions;
+  // Counts follow the mode, so in banker mode each chip counts bankers.
+  const bandCounts: Record<Band, number> = { high: 0, medium: 0, low: 0 };
+  for (const p of inMode) bandCounts[p.confidence_label] += 1;
+  const shown =
+    bands.length === 0 ? inMode : inMode.filter((p) => bands.includes(p.confidence_label));
   const meta = data?.meta ?? [];
   const latestRefresh = meta
     .map((m) => m.refreshed_at)
@@ -106,6 +113,9 @@ export default function Home() {
           <SportTabs sport={sport} onChange={setSport} />
           {sport === "football" && (
             <ModeTabs mode={mode} onChange={setMode} bankerCount={bankers.length} />
+          )}
+          {predictions.length > 0 && (
+            <ConfidenceFilter selected={bands} onChange={setBands} counts={bandCounts} />
           )}
         </div>
         <div className="flex items-center gap-2">
@@ -206,6 +216,18 @@ export default function Home() {
             qualifies. Predictions made before banker mode existed have none;
             refresh the date to generate them.
           </p>
+        </div>
+      ) : shown.length === 0 ? (
+        <div className="rounded-2xl border border-line bg-surface p-10 text-center">
+          <p className="text-lg font-semibold">
+            No {bands.join(" or ")} confidence {bankerMode ? "bankers" : "picks"} on {date}
+          </p>
+          <button
+            onClick={() => setBands([])}
+            className="mt-4 rounded-lg border border-line bg-raised px-4 py-2 text-sm text-ink hover:bg-line"
+          >
+            Show all bands
+          </button>
         </div>
       ) : (
         <>
